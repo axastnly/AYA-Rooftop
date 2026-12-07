@@ -1,0 +1,695 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;color:#141413}img{max-width:100%}[hidden]:not([hidden=until-found]){display:none!important}</style><title>Long Light</title></head><body>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500&display=swap">
+<style>
+  /* Layout: a fixed full-screen scene (CSS sky → stars → CSS sun → masked photo → grain) behind a scrolling page:
+     pinned hero (sunset) → pan up (photo drops away) → What's On over open sky → pan down (night view returns). */
+  /* Every colour the scene animates is a custom property; defaults = golden hour, which is also the reduced-motion hero. */
+  :root {
+    color-scheme: light;
+    --page: #cc9163;
+    --sky-top: #c4a892;
+    --sky-40: #d6ad86;
+    --sky-75: #d9a271;
+    --sky-hz: #cc9163;
+    --glow-in: rgba(246, 209, 130, 1);
+    --glow-out: rgba(238, 159, 87, .55);
+    --glow-r: 35vw;
+    --sun: #ffe3a3;
+    --sun-halo: rgba(255, 214, 140, .7);
+    --sun-o: 1;
+    --sun-dy: 0px;
+    --sun-x: 66vw;
+    --sun-y: 34vh;
+    --hz: 55vh;
+    --hz-sky: 55vh;
+    --stars-o: 0;
+    --ink: #2a211b;
+    --ink-soft: rgba(42, 33, 27, .72);
+    --night: #0b1226;
+    --night-ink: #f4ece2;
+    --f-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+    --f-text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --gutter-l: max(16px, env(safe-area-inset-left, 0px), 5vw);
+    --gutter-r: max(16px, env(safe-area-inset-right, 0px), 5vw);
+  }
+  body { background: var(--page); color: var(--ink); font-family: var(--f-text); }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+
+  /* ── Scene ─────────────────────────────────────────────── */
+  .scene {
+    position: fixed; inset: 0;
+    height: 100vh; height: 100svh;
+    overflow: hidden; isolation: isolate; z-index: 0;
+  }
+  .layer { position: absolute; inset: 0; }
+
+  /* 1 · Sky: four-stop vertical gradient ending at the horizon (stretches to fill the screen when the photo leaves), plus a glow on the sun */
+  .sky {
+    background:
+      radial-gradient(circle var(--glow-r) at var(--sun-x) var(--sun-y), var(--glow-in) 0%, var(--glow-out) 38%, transparent 100%),
+      linear-gradient(to bottom,
+        var(--sky-top) 0px,
+        var(--sky-40) calc(var(--hz-sky) * .40),
+        var(--sky-75) calc(var(--hz-sky) * .75),
+        var(--sky-hz) var(--hz-sky));
+    transform-origin: 50% var(--hz); transform: scale(var(--sky-s, 1));
+  }
+
+  /* 1b · Stars: static, faint, drawn once */
+  .stars { opacity: var(--stars-o); pointer-events: none; }
+  .stars canvas { width: 100%; height: 100%; display: block; }
+
+  /* 2 · Sun: sits behind the foreground so the towers cover it as it sets */
+  .sun-layer {
+    position: absolute; inset: 0;
+    transform-origin: 50% var(--hz);
+    transform: translateY(var(--fg-y, 0px)) scale(var(--fg-s, 1));
+  }
+  .sun {
+    position: absolute; left: var(--sun-x); top: var(--sun-y);
+    width: var(--sun-d, 72px); aspect-ratio: 1; border-radius: 50%;
+    background: radial-gradient(circle, #fffaf0 0%, var(--sun) 45%, transparent 100%);
+    filter: blur(calc(var(--sun-d, 72px) * .08));
+    box-shadow: 0 0 calc(var(--sun-d, 72px) * .45) calc(var(--sun-d, 72px) * .12) var(--sun-halo),
+                0 0 calc(var(--sun-d, 72px) * 1.4) calc(var(--sun-d, 72px) * .3) var(--sun-halo);
+    transform: translate(-50%, -50%) translateY(var(--sun-dy));
+    opacity: var(--sun-o);
+    will-change: transform, opacity;
+  }
+
+  /* 3 · Foreground: stacked frames, masked so only buildings, skyline and pool show */
+  .fg {
+    /* --fg-drop pushes the photo below the bottom edge so the skyline sits lower and the text has more open sky */
+    position: absolute; left: 50%; bottom: calc(var(--fg-drop, 14vh) * -1);
+    width: max(100%, 118vh); aspect-ratio: 1672 / 941;
+    /* Pans tilt the view back through the horizon and pull it away slightly, in perspective */
+    transform: translateX(-50%) perspective(1600px) translateY(var(--fg-y, 0px)) rotateX(var(--fg-rx, 0deg)) scale(calc(var(--fg-s, 1) * var(--fg-sx, 1)), var(--fg-s, 1));
+    -webkit-mask-image: url("mask.webp"); mask-image: url("mask.webp");
+    -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+    will-change: transform;
+  }
+  .fg img {
+    position: absolute; inset: 0; width: 100%; height: 100%; max-width: none;
+    object-fit: cover; display: block;
+  }
+  /* Stand-in grades of the golden photo. Swap each src for a real dusk / night frame and drop its filter. */
+  .fg .f-dusk  { opacity: 0; filter: brightness(.52) saturate(.75) hue-rotate(-14deg) contrast(1.05); }
+  .fg .f-night { opacity: 0; filter: brightness(.24) saturate(.55) hue-rotate(200deg) contrast(1.1); }
+
+  /* Pool shimmer: a copy of the foreground, displaced horizontally, shown only on the pool water */
+  .fg.pool {
+    pointer-events: none;
+    -webkit-mask-image: url("pool-mask.webp");
+    mask-image: url("pool-mask.webp");
+    filter: url(#shimmer);
+  }
+  @media (max-width: 639px), (prefers-reduced-motion: reduce) { .fg.pool { display: none; } }
+
+  /* 4 · Grain: static, very faint */
+  .grain {
+    pointer-events: none; opacity: .07; mix-blend-mode: soft-light;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* ── Nav ───────────────────────────────────────────────── */
+  .nav {
+    position: fixed; inset: 0 0 auto; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    padding-top: calc(14px + env(safe-area-inset-top, 0px)); padding-bottom: 14px;
+    padding-left: var(--gutter-l); padding-right: var(--gutter-r);
+    color: var(--ink);
+  }
+  .wordmark {
+    font-family: var(--f-display); font-size: 28px; letter-spacing: .08em;
+    color: inherit; text-decoration: none; line-height: 1;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    font: 500 13px/1 var(--f-text); letter-spacing: .08em; text-transform: uppercase;
+    color: inherit; background: transparent; text-decoration: none; cursor: pointer;
+    border: 1px solid currentColor; border-radius: 999px; padding: 12px 20px;
+    transition: background-color .3s ease, color .3s ease;
+  }
+  .btn:hover { background: var(--ink); color: var(--page); }
+  .btn:focus-visible, .wordmark:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+
+  /* ── Page ──────────────────────────────────────────────── */
+  main { position: relative; z-index: 1; color: var(--ink); }
+  .wrap { padding-left: var(--gutter-l); padding-right: var(--gutter-r); }
+
+  .hero { height: 250vh; }                       /* 100vh view + ~150vh pinned scroll */
+  .hero-pin { position: sticky; top: 0; height: 100vh; height: 100svh; }
+  .copy { padding-top: clamp(92px, 13vh, 132px); max-width: 560px; }
+  .eyebrow {
+    margin: 0 0 .5rem; font-size: 12px; font-weight: 500;
+    letter-spacing: .14em; text-transform: uppercase; color: var(--ink-soft);
+  }
+  h1, h2 {
+    margin: 0; font-family: var(--f-display); font-weight: 400;
+    line-height: .95; letter-spacing: -.01em; text-wrap: balance;
+  }
+  h1 { font-size: clamp(44px, 6.4vw, 92px); }
+  h2 { font-size: clamp(36px, 4.6vw, 64px); }
+  .stanzas { position: relative; margin-top: clamp(14px, 2.6vh, 28px); min-height: 7.5em; }
+  .stanza { position: absolute; inset: 0 auto auto 0; margin: 0; max-width: 34ch; }
+  .stanza + .stanza { opacity: 0; }
+  .stanza time, .label {
+    display: block; font-size: 12px; font-weight: 500; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--ink-soft); font-variant-numeric: tabular-nums;
+    margin-bottom: .35rem;
+  }
+  .stanza p, .lede {
+    margin: 0; font-family: var(--f-display); font-style: italic;
+    font-size: clamp(19px, 1.9vw, 26px); line-height: 1.3;
+  }
+  .hint {
+    position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%); margin: 0;
+    font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: rgba(255, 244, 230, .85);
+  }
+
+  /* Brand moment: sits in the ~50vh gap the photo slides out through, fades in as the sun finishes setting */
+  .brand {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;   /* held in the sky while the page scrolls */
+    display: grid; place-content: center; justify-items: center;
+    gap: clamp(14px, 2.4vh, 26px); text-align: center;
+    padding-bottom: 28vh;                         /* centre it in the open sky above the skyline tips */
+    transform: translateY(-120vh); will-change: transform;   /* starts up in the sky, above the screen */
+  }
+  .brand-gap { height: 50vh; }
+  .rm .brand { position: relative; inset: auto; opacity: 1; transform: none; min-height: 50vh; padding-block: 8vh; }
+  .rm .brand-gap { display: none; }
+  .brand-mark {
+    margin: 0; font-family: var(--f-display); font-weight: 400;
+    font-size: 15vw; line-height: .9; letter-spacing: .14em;
+    padding-left: .14em;                          /* balance the trailing letter-space so it centres */
+  }
+  .brand-line {
+    margin: 0; max-width: 30ch; font-family: var(--f-display); font-style: italic;
+    font-size: clamp(19px, 1.9vw, 26px); line-height: 1.3; text-wrap: balance;
+  }
+  @media (max-width: 640px) { .brand-mark { font-size: 28vw; } }
+
+
+  .whatson { padding-block: 22vh 26vh; }
+  .whatson-inner { max-width: 560px; display: grid; gap: clamp(28px, 5vh, 48px); }
+  .whatson .lede { max-width: 30ch; }
+  .schedule { list-style: none; margin: 0; padding: 0; }
+  .schedule li {
+    display: grid; grid-template-columns: 7.5rem 1fr auto; gap: 4px 16px; align-items: baseline;
+    padding-block: 16px;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  }
+  .schedule li:last-child { border-bottom: 1px solid color-mix(in srgb, var(--ink) 18%, transparent); }
+  .schedule .day { font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); }
+  .schedule .event { font-family: var(--f-display); font-size: 24px; line-height: 1.1; }
+  .schedule .time { font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; text-align: right; }
+  @media (max-width: 520px) {
+    .schedule li { grid-template-columns: 1fr auto; }
+    .schedule .day { grid-column: 1 / -1; }
+  }
+  .visit { display: grid; gap: 22px; justify-items: start; }
+  .facts { display: flex; flex-wrap: wrap; gap: 18px 48px; margin: 0; }
+  .facts div { min-width: 0; }
+  .facts dt { font-size: 12px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 4px; }
+  .facts dd { margin: 0; font-size: 16px; line-height: 1.45; }
+
+  /* Final section: sits in the sky above the low skyline, which lights up beneath it */
+  .finale { padding-block: 16vh 32vh; display: grid; gap: clamp(48px, 10vh, 96px); }
+  .finale-inner { max-width: 560px; display: grid; gap: clamp(24px, 4vh, 40px); justify-items: start; }
+  .foot {
+    max-width: 560px; display: flex; flex-wrap: wrap; gap: 8px 24px; padding-top: 18px;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+    font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft);
+  }
+
+  /* An evening at AYA: a horizontal row that bleeds off the right edge.
+     Default (and reduced motion): the row scrolls on its own — swipe, drag, snap to each image. */
+  .evening { padding-block: 0; }
+  .evening-head { margin-bottom: clamp(18px, 3vh, 28px); }
+  .reel {
+    display: flex; gap: clamp(14px, 1.6vw, 24px);
+    overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory; scroll-padding-left: var(--gutter-l);
+    padding-left: var(--gutter-l); padding-right: var(--gutter-r);
+    scrollbar-width: none; cursor: grab;
+  }
+  .reel::-webkit-scrollbar { display: none; }
+  .reel.dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+  /* Widths are 25% up on the original 220/23vw/340. The min() caps them against the pinned
+     screen: at 4:5 plus caption and hairline, this is the widest that still fits in one view. */
+  .shot { flex: 0 0 min(clamp(275px, 28.75vw, 425px), calc(80svh - 120px)); margin: 0; scroll-snap-align: start; }
+  @media (max-width: 640px) { .shot { flex-basis: min(85vw, calc(80svh - 120px)); } }
+  .shot .ph, .shot img {
+    display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover;
+    border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent);
+  }
+  .shot .ph { background: linear-gradient(165deg, color-mix(in srgb, var(--ink) 14%, transparent), color-mix(in srgb, var(--ink) 4%, transparent)); }
+  .shot figcaption { margin-top: 12px; display: grid; gap: 4px; }
+  .shot time {
+    font-size: 15px; font-variant: all-small-caps; letter-spacing: .08em;
+    color: var(--ink-soft); font-variant-numeric: tabular-nums;
+  }
+  .shot figcaption span { font-family: var(--f-display); font-size: 21px; line-height: 1.2; }
+  .reel-progress {
+    position: relative; height: 1px; overflow: hidden;
+    margin-top: clamp(20px, 3vh, 32px); margin-left: var(--gutter-l); margin-right: var(--gutter-r);
+    background: color-mix(in srgb, var(--ink) 18%, transparent);
+  }
+  .reel-progress i { position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--ink); }
+
+  /* Pinned mode (.hx): the section holds still on screen and scrolling down walks the row sideways.
+     The section is made as tall as the row's travel in JS, so the two move 1:1 and it releases
+     to normal vertical scrolling once the last photo is in. */
+  .hx .evening-pin {
+    position: sticky; top: 0;
+    height: 100vh; height: 100svh;
+    display: flex; flex-direction: column; justify-content: center;
+  }
+  .hx .reel { overflow-x: hidden; scroll-snap-type: none; cursor: default; }
+
+  /* Opacity-only fades */
+  .fade-ready .fade { opacity: 0; transition: opacity 1.2s cubic-bezier(.25, .1, .25, 1); }
+  .fade-ready .fade.in { opacity: 1; }
+
+  /* Reduced motion (or GSAP missing): golden hero only, no pin, no pans; later sections on a flat night background */
+  .rm .hero { height: auto; }
+  .rm .hero-pin { position: relative; }
+  .rm .scene { position: absolute; }
+  .rm .panup, .rm .hint, .rm .stanza + .stanza { display: none; }
+  .rm .brand, .rm .evening, .rm .whatson, .rm .finale { background: var(--night); color: var(--night-ink); --ink: var(--night-ink); --ink-soft: rgba(244, 236, 226, .74); --page: var(--night); }
+  .rm .finale { height: auto; padding-bottom: 20vh; }
+  .rm .nav.on-night { color: var(--night-ink); }
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <filter id="shimmer" x="-2%" y="0" width="104%" height="100%" color-interpolation-filters="sRGB">
+    <!-- Two noise fields whose frequencies travel round closed loops (linear, no easing) at different periods,
+         so the ripples never pause or reverse together and the combined pattern repeats only every ~8 minutes. -->
+    <feTurbulence type="fractalNoise" baseFrequency="0.00850 0.05000" numOctaves="1" seed="3" result="a">
+      <animate attributeName="baseFrequency" dur="26s" repeatCount="indefinite" calcMode="linear" values="0.00850 0.05000;0.00849 0.05144;0.00845 0.05285;0.00839 0.05421;0.00830 0.05550;0.00819 0.05670;0.00806 0.05778;0.00791 0.05873;0.00775 0.05953;0.00757 0.06016;0.00739 0.06063;0.00720 0.06091;0.00700 0.06100;0.00680 0.06091;0.00661 0.06063;0.00643 0.06016;0.00625 0.05953;0.00609 0.05873;0.00594 0.05778;0.00581 0.05670;0.00570 0.05550;0.00561 0.05421;0.00555 0.05285;0.00551 0.05144;0.00550 0.05000;0.00551 0.04856;0.00555 0.04715;0.00561 0.04579;0.00570 0.04450;0.00581 0.04330;0.00594 0.04222;0.00609 0.04127;0.00625 0.04047;0.00643 0.03984;0.00661 0.03937;0.00680 0.03909;0.00700 0.03900;0.00720 0.03909;0.00739 0.03937;0.00757 0.03984;0.00775 0.04047;0.00791 0.04127;0.00806 0.04222;0.00819 0.04330;0.00830 0.04450;0.00839 0.04579;0.00845 0.04715;0.00849 0.04856;0.00850 0.05000"/>
+    </feTurbulence>
+    <feTurbulence type="fractalNoise" baseFrequency="0.00527 0.08945" numOctaves="1" seed="11" result="b">
+      <animate attributeName="baseFrequency" dur="38s" repeatCount="indefinite" calcMode="linear" values="0.00527 0.08945;0.00539 0.08881;0.00551 0.08792;0.00562 0.08682;0.00571 0.08551;0.00580 0.08402;0.00587 0.08238;0.00593 0.08062;0.00597 0.07875;0.00599 0.07682;0.00600 0.07487;0.00599 0.07291;0.00596 0.07099;0.00592 0.06914;0.00586 0.06738;0.00579 0.06576;0.00570 0.06430;0.00560 0.06302;0.00549 0.06194;0.00537 0.06109;0.00525 0.06048;0.00512 0.06011;0.00499 0.06000;0.00486 0.06015;0.00473 0.06055;0.00461 0.06119;0.00449 0.06208;0.00438 0.06318;0.00429 0.06449;0.00420 0.06598;0.00413 0.06762;0.00407 0.06938;0.00403 0.07125;0.00401 0.07318;0.00400 0.07513;0.00401 0.07709;0.00404 0.07901;0.00408 0.08086;0.00414 0.08262;0.00421 0.08424;0.00430 0.08570;0.00440 0.08698;0.00451 0.08806;0.00463 0.08891;0.00475 0.08952;0.00488 0.08989;0.00501 0.09000;0.00514 0.08985;0.00527 0.08945"/>
+    </feTurbulence>
+    <feComposite in="a" in2="b" operator="arithmetic" k1="0" k2=".5" k3=".5" k4="0" result="mix"/>
+    <!-- stretch red around 0.5 for the horizontal offset, pin green at 0.5 so there is no vertical displacement -->
+    <feColorMatrix in="mix" type="matrix" values="3 0 0 0 -1  0 0 0 0 .5  0 0 0 0 0  0 0 0 0 1" result="horiz"/>
+    <feDisplacementMap in="SourceGraphic" in2="horiz" scale="5" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<div class="scene" id="scene" aria-hidden="true">
+  <div class="layer sky"></div>
+  <div class="layer stars"><canvas id="stars"></canvas></div>
+  <div class="sun-layer"><div class="sun" id="sun"></div></div>
+  <div class="fg" id="fg">
+    <img class="f-golden" src="photo.webp" alt="">
+    <img class="f-dusk" src="photo.webp" alt="">
+    <img class="f-night" src="photo.webp" alt="">
+  </div>
+  <div class="fg pool" id="pool">
+    <img class="f-golden" src="photo.webp" alt="">
+    <img class="f-dusk" src="photo.webp" alt="">
+    <img class="f-night" src="photo.webp" alt="">
+  </div>
+  <div class="layer grain"></div>
+</div>
+
+<nav class="nav" id="nav" aria-label="Main">
+  <a class="wordmark" href="#top">AYA</a>
+  <a class="btn" href="#book">Book</a>
+</nav>
+
+<main id="top">
+  <section class="hero" id="hero">
+    <div class="hero-pin wrap">
+      <div class="copy">
+        <p class="eyebrow">AYA · The Rooftop</p>
+        <h1>Long Light</h1>
+        <div class="stanzas">
+          <div class="stanza"><time>6:40 pm</time><p>Golden hour turns everything warm. The glass towers all seem to face the same way.</p></div>
+          <div class="stanza"><time>7:25 pm</time><p>Dark arrives. Windows light up one after another, as if someone were counting.</p></div>
+        </div>
+      </div>
+      <p class="hint" id="hint">Scroll</p>
+    </div>
+  </section>
+
+  <section class="brand wrap" id="brand" aria-label="AYA">
+    <p class="brand-mark">AYA</p>
+    <p class="brand-line">Nine floors above West Beach. Just high enough to change your view.</p>
+  </section>
+  <div class="brand-gap" aria-hidden="true"></div>
+
+  <section class="evening" id="evening" aria-labelledby="evening-title">
+    <div class="evening-pin">
+    <div class="evening-head wrap fade">
+      <p class="eyebrow" id="evening-title">An evening at AYA</p>
+    </div>
+    <div class="reel" id="reel" tabindex="0" aria-label="Photos through the evening, scroll sideways">
+      <figure class="shot fade"><img src="evening/sour-and-bao.webp" alt="A sour with a dried lime wheel beside three bao on a sunlit ledge" loading="lazy" draggable="false" width="640" height="800"><figcaption><time>6:15 pm</time><span>Spritz on the ledge</span></figcaption></figure>
+      <figure class="shot fade"><img src="evening/burrata.webp" alt="Burrata torn open over yellow and red heirloom tomatoes with basil" loading="lazy" draggable="false" width="640" height="800"><figcaption><time>6:50 pm</time><span>Burrata, heirloom tomato</span></figcaption></figure>
+      <figure class="shot fade"><img src="evening/table-spread.webp" alt="A table by the pool set with scallop crudo, burrata, bao and fruit" loading="lazy" draggable="false" width="640" height="800"><figcaption><time>7:30 pm</time><span>Scallop crudo</span></figcaption></figure>
+      <figure class="shot fade"><img src="evening/live-music.webp" alt="A singer with a guitar plays to full tables on the terrace" loading="lazy" draggable="false" width="640" height="800"><figcaption><time>8:15 pm</time><span>The bar fills</span></figcaption></figure>
+      <figure class="shot fade"><img src="evening/ain-dubai-view.webp" alt="Ain Dubai across the water, framed by a scalloped awning and the pool edge" loading="lazy" draggable="false" width="640" height="800"><figcaption><time>9:30 pm</time><span>Last light over the Marina</span></figcaption></figure>
+      <figure class="shot fade"><img src="evening/dj.webp" alt="The DJ at the decks by the glass rail, headphones round her neck" loading="lazy" draggable="false" width="640" height="800"><figcaption><time>10:30 pm</time><span>The DJ starts</span></figcaption></figure>
+    </div>
+    <div class="reel-progress" aria-hidden="true"><i id="reel-bar"></i></div>
+    </div>
+  </section>
+
+  <section class="whatson wrap" id="whatson" aria-labelledby="whatson-title">
+    <div class="whatson-inner">
+      <div class="fade">
+        <p class="label">10:05 pm</p>
+        <p class="lede">The stars come out, faint and shy, as if they had been there all along.</p>
+      </div>
+      <div class="fade">
+        <p class="eyebrow">This week</p>
+        <h2 id="whatson-title">What’s On</h2>
+      </div>
+      <ul class="schedule fade">
+        <li><span class="day">Wednesday</span><span class="event">Ladies Day</span><span class="time">12pm until sunset</span></li>
+        <li><span class="day">Saturday</span><span class="event">Brunch</span><span class="time">1–4pm</span></li>
+        <li><span class="day">Saturday</span><span class="event">Ladies Night</span><span class="time">8pm onwards</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="finale wrap" id="finale" aria-label="Visit">
+    <div class="finale-inner">
+      <h2 class="fade">The pool stays lit long after the sun has gone.</h2>
+      <div class="visit fade" id="book">
+        <button class="btn" type="button">Book a table</button>
+        <dl class="facts">
+          <div><dt>Hours</dt><dd>Daily, 12pm–1am</dd></div>
+          <div><dt>Location</dt><dd>West Beach, Palm Jumeirah, Dubai</dd></div>
+        </dl>
+      </div>
+    </div>
+    <footer class="foot fade">
+      <span>© 2026 AYA The Rooftop</span>
+      <span>West Beach, Palm Jumeirah</span>
+    </footer>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+(() => {
+  const root = document.documentElement;
+  const scene = document.getElementById('scene');
+  const fg = document.getElementById('fg');
+  const pool = document.getElementById('pool');
+  const frames = [...fg.querySelectorAll('img')];
+  const poolFrames = [...pool.querySelectorAll('img')];
+  const stanzas = [...document.querySelectorAll('.stanza')];
+  const hint = document.getElementById('hint');
+  const nav = document.getElementById('nav');
+  const hero = document.getElementById('hero');
+  const whatson = document.getElementById('whatson');
+  const finale = document.getElementById('finale');
+  const starsCanvas = document.getElementById('stars');
+  const brandEl = document.getElementById('brand');
+  const evening = document.getElementById('evening');
+
+  // Sun position in the photo (px of 1672×941), so it sits in the gap between towers at any crop.
+  const SUN = { x: 1127 / 1672, y: 413 / 941, d: 0.058 };
+  const HORIZON = 0.5; // photo horizon as a fraction of image height
+  const geo = { top: 0, h: 0, hz: 0, travel: 0 };
+
+  function layout() {
+    // Untransformed geometry, so the push-in scale and pans don't skew the measurements.
+    const W = scene.clientWidth, H = scene.clientHeight;
+    const w = fg.offsetWidth, h = fg.offsetHeight;
+    const drop = -parseFloat(getComputedStyle(fg).bottom) || 0;
+    const left = (W - w) / 2, top = H - h + drop;
+    const set = (k, v) => scene.style.setProperty(k, v);
+    set('--sun-x', (left + w * SUN.x).toFixed(1) + 'px');
+    set('--sun-y', (top + h * SUN.y).toFixed(1) + 'px');
+    set('--sun-d', (w * SUN.d).toFixed(1) + 'px');
+    set('--hz', (top + h * HORIZON).toFixed(1) + 'px');
+    geo.top = top; geo.h = h; geo.hz = top + h * HORIZON;
+    // Pan distance: stop with the tallest tower tips still peeking in at the bottom (~30vh of skyline).
+    // 0.215 = highest opaque row of the mask; 0.03 = how far the 1.06 push-in lifts it.
+    const tipTop = top + h * (0.215 - 0.03);
+    geo.travel = Math.max(0, H - tipTop - H * 0.30);
+    drawStars(W, H);
+  }
+
+  function drawStars(W, H) {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    starsCanvas.width = Math.round(W * dpr); starsCanvas.height = Math.round(H * dpr);
+    const c = starsCanvas.getContext('2d');
+    c.scale(dpr, dpr);
+    let seed = 7;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const n = Math.round(W * H / 6500);
+    for (let i = 0; i < n; i++) {
+      const y = Math.pow(rnd(), 1.6) * H * 0.85;      // denser toward the top
+      const x = rnd() * W;
+      const r = rnd() < 0.08 ? 1.1 : 0.4 + rnd() * 0.5;
+      c.globalAlpha = 0.25 + rnd() * 0.55;
+      c.fillStyle = '#f3efe6';
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    }
+  }
+
+  layout();
+  addEventListener('resize', layout);
+
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // With motion and GSAP, the row is driven by page scroll instead of scrolling itself.
+  const pinnedReel = !reduced && !!(window.gsap && window.ScrollTrigger);
+
+  // Photo row: hairline progress, plus click-and-drag when the row scrolls on its own.
+  const reel = document.getElementById('reel');
+  const bar = document.getElementById('reel-bar');
+  const shots = [...reel.querySelectorAll('.shot')];
+  function reelProgress() {
+    const max = reel.scrollWidth - reel.clientWidth;
+    const tw = bar.parentElement.clientWidth;
+    const bw = max > 0 ? tw * reel.clientWidth / reel.scrollWidth : tw;
+    bar.style.width = bw.toFixed(1) + 'px';
+    bar.style.transform = `translateX(${(max > 0 ? (tw - bw) * reel.scrollLeft / max : 0).toFixed(1)}px)`;
+  }
+  if (!pinnedReel) reel.addEventListener('scroll', reelProgress, { passive: true });
+  addEventListener('resize', reelProgress);
+  reelProgress();
+  if (pinnedReel) {
+    root.classList.add('hx');
+    // It is no longer a scroll container of its own, so it should not take focus as one.
+    reel.removeAttribute('tabindex');
+    reel.setAttribute('aria-label', 'Photos through the evening, moving sideways as the page scrolls');
+  }
+  let drag = null;
+  reel.addEventListener('pointerdown', e => {
+    if (pinnedReel) return;
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    drag = { x: e.clientX, left: reel.scrollLeft };
+    reel.setPointerCapture(e.pointerId);
+  });
+  reel.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 3) reel.classList.add('dragging');
+    reel.scrollLeft = drag.left - dx;
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    drag = null;
+    // Settle on the nearest image start, then hand snapping back to the browser.
+    const pad = parseFloat(getComputedStyle(reel).paddingLeft) || 0;
+    const stops = shots.map(s => s.offsetLeft - shots[0].offsetLeft);
+    const near = stops.reduce((a, b) => Math.abs(b - reel.scrollLeft) < Math.abs(a - reel.scrollLeft) ? b : a, 0);
+    reel.scrollTo({ left: Math.min(near, reel.scrollWidth - reel.clientWidth), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    setTimeout(() => reel.classList.remove('dragging'), 450);
+  };
+  reel.addEventListener('pointerup', endDrag);
+  reel.addEventListener('pointercancel', endDrag);
+
+  if (!pinnedReel) {
+    // Golden hour, no pin, no pans, no shimmer; later sections sit on flat night.
+    root.classList.add('rm');
+    requestAnimationFrame(layout);
+    const onScroll = () => nav.classList.toggle('on-night', scrollY > hero.offsetHeight - nav.offsetHeight);
+    addEventListener('scroll', onScroll, { passive: true }); onScroll();
+    return;
+  }
+  gsap.registerPlugin(ScrollTrigger);
+
+  // Opacity-only fades for the content sections
+  root.classList.add('fade-ready');
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+  }), { rootMargin: '0px 0px -12% 0px' });
+  document.querySelectorAll('.fade').forEach(el => io.observe(el));
+
+  const rgba = (hex, a = 1) => {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`;
+  };
+  const clamp = gsap.utils.clamp(0, 1);
+  const lerp = gsap.utils.interpolate;
+  const smooth = t => t * t * (3 - 2 * t);
+
+  // Sky states. Golden hour is sampled from the photo; the rest are placeholders.
+  const STATES = [
+    { // golden hour
+      top: rgba('#c4a892'), s40: rgba('#d6ad86'), s75: rgba('#d9a271'), hz: rgba('#cc9163'),
+      gin: rgba('#f6d182', 1), gout: rgba('#ee9f57', .55),
+      sun: rgba('#ffe3a3'), halo: rgba('#ffd68c', .7)
+    },
+    { // early dusk
+      top: rgba('#7d7488'), s40: rgba('#a8878a'), s75: rgba('#cb9a80'), hz: rgba('#d3966f'),
+      gin: rgba('#efae7a', .4), gout: rgba('#e8a28a', .14),
+      sun: rgba('#e0602a'), halo: rgba('#e0602a', .5)
+    },
+    { // dusk
+      top: rgba('#45466a'), s40: rgba('#7a6683'), s75: rgba('#b48585'), hz: rgba('#c99582'),
+      gin: rgba('#e8a28a', .2), gout: rgba('#e8a28a', .06),
+      sun: rgba('#e0602a'), halo: rgba('#e0602a', 0)
+    },
+    { // night
+      top: rgba('#0b1226'), s40: rgba('#141c36'), s75: rgba('#1f2744'), hz: rgba('#2a2f4a'),
+      gin: rgba('#e8a28a', 0), gout: rgba('#e8a28a', 0),
+      sun: rgba('#e0602a'), halo: rgba('#e0602a', 0)
+    }
+  ];
+  const INK = { dark: rgba('#2a211b'), darkSoft: rgba('#2a211b', .72), light: rgba('#f4ece2'), lightSoft: rgba('#f4ece2', .74) };
+
+  // Scroll keyframes (px) → sky index. Recomputed on refresh.
+  let K = {};
+  function keys() {
+    const vh = innerHeight;
+    // Make the evening section as tall as the row's sideways travel, so scroll maps onto it 1:1.
+    const travel = pinnedReel ? Math.max(0, reel.scrollWidth - reel.clientWidth) : 0;
+    evening.style.height = travel > 0 ? (vh + travel) + 'px' : '';
+    const pinEnd = hero.offsetHeight - vh;          // end of the pinned hero
+    const panEnd = pinEnd + vh * 0.5;              // photo fully gone
+    const whatsonMid = whatson.offsetTop + whatson.offsetHeight / 2 - vh / 2;
+    const finaleIn = finale.offsetTop - vh;        // finale starts entering
+    K = { vh, pinEnd, panEnd, whatsonMid, finaleIn, sky: [[0, 0], [pinEnd, 1], [panEnd, 2], [Math.max(whatsonMid, panEnd + 1), 3]] };
+    // Brand shows as the sun finishes setting and leaves as the photo row comes up.
+    K.brandIn = pinEnd * 0.95;
+    K.maxY = document.documentElement.scrollHeight - vh;
+    K.reelMax = travel;
+    K.reelStart = evening.offsetTop;                 // the pin begins
+    K.reelEnd = evening.offsetTop + evening.offsetHeight - vh;   // the last photo is in, the pin lets go
+    // Night comes on from halfway along the row.
+    K.nightStart = travel > 0 ? K.reelStart + travel * 0.5 : reel.offsetTop + reel.offsetHeight / 2 - vh / 2;
+    K.brandOut = evening.offsetTop - vh * 0.75;
+    // Bar geometry, measured here so the per-frame update is writes only.
+    reelProgress();
+    K.barTrack = bar.parentElement.clientWidth;
+    K.barW = parseFloat(bar.style.width) || 0;
+  }
+
+  function skyIndex(y) {
+    const s = K.sky;
+    if (y <= s[0][0]) return s[0][1];
+    for (let i = 1; i < s.length; i++) {
+      if (y <= s[i][0]) return lerp(s[i - 1][1], s[i][1], (y - s[i - 1][0]) / (s[i][0] - s[i - 1][0]));
+    }
+    return s[s.length - 1][1];
+  }
+
+  const heroPin = document.querySelector('.hero-pin');
+  function render(y) {
+    const st = root.style;
+    const heroP = clamp(y / Math.max(1, K.pinEnd));
+    const s = skyIndex(y);
+    const i = Math.min(2, Math.floor(s));
+    const v = lerp(STATES[i], STATES[i + 1], s - i);
+
+    st.setProperty('--sky-top', v.top);
+    st.setProperty('--sky-40', v.s40);
+    st.setProperty('--sky-75', v.s75);
+    st.setProperty('--sky-hz', v.hz);
+    st.setProperty('--glow-in', v.gin);
+    st.setProperty('--glow-out', v.gout);
+    st.setProperty('--page', v.hz);
+    st.setProperty('--stars-o', smooth(clamp((s - 2.2) / 0.8)).toFixed(3));
+
+    // Sun: sinks at one constant rate through the hero, setting behind the skyline, then fades.
+    st.setProperty('--sun', lerp(STATES[0].sun, STATES[1].sun, heroP));
+    st.setProperty('--sun-halo', lerp(STATES[0].halo, STATES[1].halo, heroP));
+    st.setProperty('--sun-dy', (heroP * 24 * K.vh / 100).toFixed(1) + 'px');
+    st.setProperty('--sun-o', (1 - smooth(clamp((heroP - 0.35) / 0.6))).toFixed(3));
+
+    // Push-in during the hero only.
+    st.setProperty('--fg-s', (1 + 0.06 * heroP).toFixed(4));
+    st.setProperty('--sky-s', (1 + 0.02 * heroP).toFixed(4));
+
+    // Ink: dark at golden hour, light from early dusk.
+    const inkT = smooth(clamp((heroP - 0.45) / 0.35));
+    st.setProperty('--ink', lerp(INK.dark, INK.light, inkT));
+    st.setProperty('--ink-soft', lerp(INK.darkSoft, INK.lightSoft, inkT));
+
+    // Hero stanzas cross-fade (opacity only); scroll hint fades early.
+    stanzas[0].style.opacity = (1 - smooth(clamp((heroP - 0.4) / 0.25))).toFixed(3);
+    stanzas[1].style.opacity = smooth(clamp((heroP - 0.55) / 0.25)).toFixed(3);
+    hint.style.opacity = (1 - clamp(heroP / 0.08)).toFixed(3);
+    // Hero copy slides up and fades out at the end of the pin, gone before the AYA wordmark comes down.
+    const copyT = smooth(clamp((heroP - 0.85) / 0.15));
+    heroPin.style.transform = `translateY(${(-copyT * K.vh * 0.12).toFixed(1)}px)`;
+    heroPin.style.opacity = (1 - copyT).toFixed(3);
+
+    // Pans: photo slides down and out after sunset, then back up for the finale.
+    const out = clamp((y - K.pinEnd) / (K.panEnd - K.pinEnd));
+    const gt = out;                                // no pan down: the skyline stays low to the end
+    const gone = gt < 0.5 ? 4 * gt * gt * gt : 1 - Math.pow(-2 * gt + 2, 3) / 2;   // ease in-out cubic
+    st.setProperty('--fg-rx', (gone * 14).toFixed(2) + 'deg');                 // tilt back as it drops
+    // Widen horizontally while tilted so the receding top edge never pulls in from the screen sides.
+    st.setProperty('--fg-sx', (1 + 0.08 * gone).toFixed(4));
+    const fgY = gone * geo.travel;
+    st.setProperty('--fg-y', fgY.toFixed(1) + 'px');
+    st.setProperty('--hz-sky', (geo.hz + (K.vh - geo.hz) * gone).toFixed(1) + 'px');
+    pool.hidden = gone > 0.98;                     // shimmer only runs while the pool is on screen
+    // Brand: it was always up in the sky. As the view tilts up during the pan it comes down into frame
+    // (slower than the photo, so it feels far away), then stays put in the sky like a constellation.
+    const e = out < 0.5 ? 4 * out * out * out : 1 - Math.pow(-2 * out + 2, 3) / 2;
+    const brandY = -(1 - e) * K.vh * 0.75;
+    brandEl.style.transform = `translateY(${brandY.toFixed(1)}px) perspective(1400px) rotateX(${(-(1 - e) * 14).toFixed(2)}deg)`;
+    // ...and fades away in place as you keep scrolling.
+    brandEl.style.opacity = (1 - smooth(clamp((y - K.panEnd) / (K.vh * 0.4)))).toFixed(3);
+
+    // Frames: golden → dusk through the hero; night by the time the photo returns.
+    const dusk = smooth(clamp(heroP));
+    // Lights come on in place over the final section: dusk frame → night frame, no movement.
+    // Same length of fade as the original (the final section's full scroll), starting when the photo row is mid-screen.
+    const night = smooth(clamp((y - K.nightStart) / Math.max(1, K.maxY - K.finaleIn)));
+    frames[1].style.opacity = poolFrames[1].style.opacity = dusk.toFixed(3);
+    frames[2].style.opacity = poolFrames[2].style.opacity = night.toFixed(3);
+
+    // The pinned evening section: vertical scroll through it walks the photo row sideways.
+    if (K.reelMax > 0) {
+      const rp = clamp((y - K.reelStart) / Math.max(1, K.reelEnd - K.reelStart));
+      reel.scrollLeft = K.reelMax * rp;
+      bar.style.transform = `translateX(${((K.barTrack - K.barW) * rp).toFixed(1)}px)`;
+    }
+  }
+
+  keys();
+  // Smoothed scroll position: ease toward the real scroll each frame (soft, like a scrub).
+  let target = scrollY, cur = scrollY;
+  render(cur);
+  gsap.from('.hero .copy', { opacity: 0, duration: 1.2, ease: 'power1.out' });
+  addEventListener('scroll', () => { target = scrollY; }, { passive: true });
+  gsap.ticker.add(() => {
+    target = scrollY;
+    if (Math.abs(target - cur) < 0.5) { if (cur !== target) { cur = target; render(cur); } return; }
+    cur += (target - cur) * 0.14;
+    render(cur);
+  });
+  ScrollTrigger.create({ start: 0, end: 'max', onRefresh: () => { layout(); keys(); render(cur); } });
+  addEventListener('resize', () => { keys(); render(cur); });
+})();
+</script>
+
+</body></html>
